@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Excel 公式自动评测</title>
+<style>
+  :root {
+    --primary: #4472C4;
+    --primary-light: #d6e4f0;
+    --success: #2e7d32;
+    --success-bg: #e8f5e9;
+    --warning: #f57f17;
+    --warning-bg: #fff8e1;
+    --error: #c62828;
+    --error-bg: #ffebee;
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --text: #1a1a2e;
+    --text2: #555;
+    --border: #e0e4ea;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+
+  .header { background: linear-gradient(135deg, var(--primary), #2b5ea7); color: #fff; padding: 28px 0 22px; text-align: center; }
+  .header h1 { font-size: 24px; font-weight: 600; letter-spacing: 1px; }
+  .header p  { font-size: 13px; opacity: .8; margin-top: 4px; }
+
+  .container { max-width: 1200px; margin: 0 auto; padding: 24px 16px 60px; }
+
+  .card { background: var(--card); border-radius: var(--radius); box-shadow: 0 1px 4px rgba(0,0,0,.06); padding: 24px; margin-bottom: 20px; }
+  .card h2 { font-size: 16px; color: var(--primary); margin-bottom: 16px; display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+  .card h2 .arrow { transition: transform .2s; font-size: 12px; }
+  .card h2 .arrow.collapsed { transform: rotate(-90deg); }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+  .form-group { display: flex; flex-direction: column; gap: 4px; }
+  .form-group.full { grid-column: 1 / -1; }
+  .form-group label { font-size: 13px; color: var(--text2); font-weight: 500; }
+  .form-group label .hint { font-weight: 400; color: #999; font-size: 12px; }
+  .form-group input, .form-group select {
+    padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 14px; outline: none; transition: border-color .2s;
+  }
+  .form-group input:focus, .form-group select:focus { border-color: var(--primary); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 10px 28px; border: none; border-radius: 8px; font-size: 15px;
+    font-weight: 600; cursor: pointer; transition: all .2s;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: #3760a8; transform: translateY(-1px); }
+  .btn-primary:disabled { background: #a0b4d0; cursor: not-allowed; transform: none; }
+  .btn-sm { padding: 7px 18px; font-size: 13px; border-radius: 6px; }
+  .btn-outline { background: #fff; color: var(--primary); border: 1.5px solid var(--primary); }
+  .btn-outline:hover { background: var(--primary-light); }
+  .btn-download { background: var(--success); color: #fff; margin-top: 12px; }
+  .btn-download:hover { background: #256428; }
+  .btn-row { display: flex; gap: 12px; margin-top: 8px; align-items: center; }
+
+  .file-upload-row { display: flex; gap: 10px; align-items: center; }
+  .file-upload-row input[type="text"] { flex: 1; }
+  .file-upload-label {
+    display: inline-flex; align-items: center; gap: 5px; padding: 7px 16px;
+    background: #fff; color: var(--primary); border: 1.5px solid var(--primary);
+    border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;
+    transition: all .2s; white-space: nowrap;
+  }
+  .file-upload-label:hover { background: var(--primary-light); }
+  .file-upload-label input[type="file"] { display: none; }
+  .file-info { font-size: 12px; color: var(--success); margin-top: 2px; }
+  .file-info.error { color: var(--error); }
+
+  .preview-panel { margin-top: 14px; display: none; }
+  .preview-panel.active { display: block; }
+  .preview-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .preview-header span { font-size: 13px; font-weight: 600; color: var(--primary); }
+  .preview-close { background: none; border: none; color: #999; font-size: 18px; cursor: pointer; padding: 0 4px; }
+  .preview-close:hover { color: var(--error); }
+  .preview-scroll {
+    max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 8px;
+  }
+  .preview-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .preview-table th {
+    background: #eef2f7; color: var(--primary); padding: 6px 8px; text-align: left;
+    position: sticky; top: 0; font-weight: 600; border-bottom: 2px solid var(--border);
+    white-space: nowrap;
+  }
+  .preview-table td {
+    padding: 5px 8px; border-bottom: 1px solid #f0f0f0; max-width: 180px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .preview-table tr:hover td { background: #f8fafb; }
+  .preview-table .row-num { color: #999; font-size: 11px; text-align: right; min-width: 30px; }
+
+  .progress-wrap { display: none; }
+  .progress-wrap.active { display: block; }
+  .progress-bar-outer { background: #e9ecef; border-radius: 20px; height: 22px; overflow: hidden; margin-bottom: 12px; }
+  .progress-bar-inner {
+    height: 100%; background: linear-gradient(90deg, var(--primary), #5b9bd5);
+    border-radius: 20px; transition: width .3s; display: flex; align-items: center;
+    justify-content: center; font-size: 12px; color: #fff; font-weight: 600; min-width: 36px;
+  }
+  .log-area {
+    background: #f8f9fb; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; max-height: 260px; overflow-y: auto; font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px; line-height: 1.7; color: var(--text2);
+  }
+  .log-area .log-ok { color: var(--success); }
+  .log-area .log-err { color: var(--error); }
+  .log-area .log-warn { color: var(--warning); }
+
+  .summary { display: none; }
+  .summary.active { display: flex; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+  .stat-card {
+    flex: 1; min-width: 140px; padding: 16px; border-radius: 8px; text-align: center;
+  }
+  .stat-card .num { font-size: 28px; font-weight: 700; }
+  .stat-card .label { font-size: 12px; margin-top: 2px; }
+  .stat-correct { background: var(--success-bg); color: var(--success); }
+  .stat-tunable { background: var(--warning-bg); color: var(--warning); }
+  .stat-wrong   { background: var(--error-bg);   color: var(--error); }
+  .stat-total   { background: var(--primary-light); color: var(--primary); }
+
+  .results-wrap { display: none; }
+  .results-wrap.active { display: block; }
+  .results-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .results-table th {
+    background: var(--primary); color: #fff; padding: 10px 8px; text-align: left;
+    position: sticky; top: 0; font-weight: 500; white-space: nowrap;
+  }
+  .results-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .results-table tr:hover td { background: #f0f4fa; }
+  .results-table .cell-wrap { max-width: 220px; word-break: break-all; }
+  .results-table .reason-cell { max-width: 320px; max-height: 80px; overflow-y: auto; font-size: 12px; line-height: 1.5; }
+  .tag { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .tag-ok   { background: var(--success-bg); color: var(--success); }
+  .tag-tune { background: var(--warning-bg); color: var(--warning); }
+  .tag-err  { background: var(--error-bg);   color: var(--error); }
+  .table-scroll { max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+  .mapping-panel { margin-top: 14px; padding: 14px 16px; background: #f8f9fb; border-radius: 8px; border: 1px solid var(--border); }
+  .mapping-title { font-size: 13px; font-weight: 600; color: var(--primary); margin-bottom: 10px; }
+  .mapping-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; }
+  .mapping-item { display: flex; align-items: center; gap: 6px; }
+  .mapping-item label { font-size: 12px; color: var(--text2); min-width: 64px; text-align: right; }
+  .map-input { width: 50px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; text-align: center; text-transform: uppercase; }
+  .map-input:focus { border-color: var(--primary); outline: none; }
+  .map-input.auto-filled { background: #e8f5e9; border-color: #81c784; }
+
+  .multi-col-section { margin-top: 14px; padding: 14px 16px; background: #f0f4fa; border-radius: 8px; border: 1px solid var(--border); }
+  .multi-col-title { font-size: 13px; font-weight: 600; color: var(--primary); margin-bottom: 10px; }
+  .multi-col-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .multi-col-row .col-input { width: 60px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; text-align: center; text-transform: uppercase; }
+  .multi-col-row .col-input:focus { border-color: var(--primary); outline: none; }
+  .multi-col-hint { font-size: 12px; color: #999; margin-top: 6px; }
+
+  .formula-sub { font-size: 12px; padding: 4px 0; border-bottom: 1px dashed #e0e0e0; }
+  .formula-sub:last-child { border-bottom: none; }
+  .formula-label { font-weight: 600; color: var(--primary); font-size: 11px; }
+
+  .hidden { display: none; }
+  .collapsible { overflow: hidden; transition: max-height .3s ease; }
+  .uploading { opacity: 0.6; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Excel 公式自动评测工具</h1>
+  <p>自动读取样张 / 理解上下文 / LLM 智能评测 / 生成报告</p>
+</div>
+
+<div class="container">
+
+  <!-- 配置区域 -->
+  <div class="card">
+    <h2 onclick="toggleSection('config-body')"><span class="arrow" id="config-arrow">&#9660;</span> API 与文件配置</h2>
+    <div id="config-body" class="collapsible">
+      <div class="form-grid">
+        <div class="form-group">
+          <label>API Key</label>
+          <input type="password" id="apiKey" value="{{ config.api_key }}">
+        </div>
+        <div class="form-group">
+          <label>模型</label>
+          <select id="model">
+            <option value="qwen-turbo">qwen-turbo (快速)</option>
+            <option value="qwen-plus" selected>qwen-plus (推荐)</option>
+            <option value="qwen-max">qwen-max (最强)</option>
+            <option value="qwen-long">qwen-long (长上下文)</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label>API Base URL</label>
+          <input type="text" id="baseUrl" value="{{ config.base_url }}">
+        </div>
+
+        <div class="form-group full">
+          <label>评测Excel <span class="hint">（填写路径 或 直接上传文件）</span></label>
+          <div class="file-upload-row">
+            <input type="text" id="evalPath" value="{{ eval_path }}" placeholder="填写文件路径，或点右侧按钮上传">
+            <label class="file-upload-label" id="evalUploadLabel">
+              上传Excel
+              <input type="file" id="evalFileInput" accept=".xlsx,.xlsm,.xls" onchange="handleUpload('eval', this)">
+            </label>
+          </div>
+          <div id="evalFileInfo" class="file-info" style="display:none"></div>
+        </div>
+
+        <div class="form-group full">
+          <label>样张路径 <span class="hint">（支持 .zip / 文件夹路径 / 上传zip）</span></label>
+          <div class="file-upload-row">
+            <input type="text" id="samplesPath" value="{{ samples_path }}" placeholder="填写路径，或点右侧按钮上传zip">
+            <label class="file-upload-label">
+              上传Zip
+              <input type="file" id="samplesFileInput" accept=".zip" onchange="handleUpload('samples', this)">
+            </label>
+          </div>
+          <div id="samplesFileInfo" class="file-info" style="display:none"></div>
+        </div>
+      </div>
+
+      <div class="preview-panel" id="evalPreviewPanel">
+        <div class="preview-header">
+          <span>评测Excel预览（前15行）</span>
+          <button class="preview-close" onclick="closePreview()">&times;</button>
+        </div>
+        <div class="preview-scroll">
+          <table class="preview-table" id="evalPreviewTable">
+            <thead id="evalPreviewHead"></thead>
+            <tbody id="evalPreviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 评测参数 -->
+  <div class="card">
+    <h2><span class="arrow">&#9660;</span> 评测参数</h2>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>表头行号 <span class="hint">（表头在Excel的第几行）</span></label>
+        <input type="number" id="headerRow" value="3" min="1" style="width:80px">
+      </div>
+      <div class="form-group">
+        <label>&nbsp;</label>
+        <button class="btn btn-primary btn-sm" onclick="detectColumns()">自动检测列映射</button>
+      </div>
+    </div>
+
+    <div id="mappingPanel" class="mapping-panel">
+      <div class="mapping-title">列映射 <span class="hint">（检测后自动填充，可手动修改列字母）</span></div>
+      <div class="mapping-grid">
+        <div class="mapping-item"><label>测试样张</label><input type="text" id="map_测试样张" value="C" class="map-input"></div>
+        <div class="mapping-item"><label>激活工作表</label><input type="text" id="map_激活工作表" value="D" class="map-input"></div>
+        <div class="mapping-item"><label>激活单元格</label><input type="text" id="map_激活单元格" value="E" class="map-input"></div>
+        <div class="mapping-item"><label>预期公式</label><input type="text" id="map_预期公式" value="G" class="map-input"></div>
+        <div class="mapping-item"><label>函数名称</label><input type="text" id="map_函数名称" value="A" class="map-input"></div>
+        <div class="mapping-item"><label>是否跨表</label><input type="text" id="map_是否跨表" value="F" class="map-input"></div>
+      </div>
+    </div>
+
+    <!-- 评测模式切换 -->
+    <div class="form-grid" style="margin-top:14px">
+      <div class="form-group">
+        <label>评测模式</label>
+        <select id="evalMode" onchange="toggleEvalMode()">
+          <option value="single">单列评测</option>
+          <option value="multi">多列同时评测（最多3列）</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- 单列模式 -->
+    <div id="singleColSection" class="form-grid" style="margin-top:14px">
+      <div class="form-group">
+        <label>评测列（推荐公式所在列）</label>
+        <div style="display:flex;gap:8px">
+          <select id="column" style="flex:1">
+            <option value="H">H 列 — QINGQIU模型-端上</option>
+            <option value="O" selected>O 列 — agent模型-端上</option>
+            <option value="V">V 列 — agent模型-demo</option>
+            <option value="custom">自定义列...</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group hidden" id="customColGroup">
+        <label>自定义列字母</label>
+        <input type="text" id="customCol" placeholder="如 H, O, V, AA...">
+      </div>
+    </div>
+
+    <!-- 多列模式 -->
+    <div id="multiColSection" class="multi-col-section hidden">
+      <div class="multi-col-title">多列评测 <span class="hint">（同时评估最多3列推荐公式，LLM将总结共性和分别评价）</span></div>
+      <div class="multi-col-row">
+        <span style="font-size:13px;color:var(--text2)">推荐公式1列:</span>
+        <input type="text" id="multiCol1" class="col-input" placeholder="H">
+        <span style="font-size:13px;color:var(--text2)">推荐公式2列:</span>
+        <input type="text" id="multiCol2" class="col-input" placeholder="O">
+        <span style="font-size:13px;color:var(--text2)">推荐公式3列:</span>
+        <input type="text" id="multiCol3" class="col-input" placeholder="V">
+      </div>
+      <div class="multi-col-hint">如果某列留空则只评测有值的列。自动检测后会自动填充检测到的推荐结果列。</div>
+    </div>
+
+    <div class="form-grid" style="margin-top:14px">
+      <div class="form-group">
+        <label>数据起始行</label>
+        <input type="number" id="startRow" value="4" min="1">
+      </div>
+      <div class="form-group">
+        <label>结束行（留空=全部）</label>
+        <input type="number" id="endRow" placeholder="留空则处理全部行">
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btnStart" onclick="startEval()">开始评测</button>
+      <span id="statusText" style="font-size:13px;color:var(--text2)"></span>
+    </div>
+  </div>
+
+  <!-- 进度 -->
+  <div class="card progress-wrap" id="progressCard">
+    <h2><span class="arrow">&#9660;</span> 评测进度</h2>
+    <div class="progress-bar-outer">
+      <div class="progress-bar-inner" id="progressBar" style="width:0%">0%</div>
+    </div>
+    <div class="log-area" id="logArea"></div>
+  </div>
+
+  <!-- 汇总 -->
+  <div class="summary" id="summaryArea">
+    <div class="stat-card stat-total">
+      <div class="num" id="statTotal">0</div><div class="label">总计</div>
+    </div>
+    <div class="stat-card stat-correct">
+      <div class="num" id="statCorrect">0</div><div class="label" id="statCorrectLabel">推理正确</div>
+    </div>
+    <div class="stat-card stat-tunable">
+      <div class="num" id="statTunable">0</div><div class="label" id="statTunableLabel">微调可用</div>
+    </div>
+    <div class="stat-card stat-wrong">
+      <div class="num" id="statWrong">0</div><div class="label" id="statWrongLabel">推理错误</div>
+    </div>
+  </div>
+
+  <!-- 结果表 -->
+  <div class="card results-wrap" id="resultsCard">
+    <h2><span class="arrow">&#9660;</span> 评测结果明细</h2>
+    <div class="table-scroll">
+      <table class="results-table" id="resultsTable">
+        <thead id="resultsHead">
+          <tr>
+            <th>行</th><th>测试样张</th><th>激活工作表</th><th>激活单元格</th>
+            <th>预期公式</th><th>推荐公式</th>
+            <th>是否准确</th><th>错误类型</th><th>错误简述</th><th>判定理由</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+    <button class="btn btn-download hidden" id="btnDownload" onclick="downloadResult()">下载评测结果 Excel</button>
+  </div>
+
+</div>
+
+<script>
+const colSelect = document.getElementById('column');
+const customGroup = document.getElementById('customColGroup');
+colSelect.addEventListener('change', () => {
+  customGroup.classList.toggle('hidden', colSelect.value !== 'custom');
+});
+
+let isMultiMode = false;
+
+function toggleEvalMode() {
+  const mode = document.getElementById('evalMode').value;
+  isMultiMode = (mode === 'multi');
+  document.getElementById('singleColSection').classList.toggle('hidden', isMultiMode);
+  document.getElementById('multiColSection').classList.toggle('hidden', !isMultiMode);
+}
+
+function toggleSection(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const arrow = el.previousElementSibling?.querySelector('.arrow');
+  if (el.style.maxHeight && el.style.maxHeight !== '0px') {
+    el.style.maxHeight = '0px';
+    if (arrow) arrow.classList.add('collapsed');
+  } else {
+    el.style.maxHeight = el.scrollHeight + 'px';
+    if (arrow) arrow.classList.remove('collapsed');
+  }
+}
+
+function getColumn() {
+  if (isMultiMode) {
+    const cols = [];
+    for (let i = 1; i <= 3; i++) {
+      const v = document.getElementById('multiCol' + i).value.trim().toUpperCase();
+      if (v) cols.push(v);
+    }
+    return cols.join(',');
+  }
+  return colSelect.value === 'custom'
+    ? document.getElementById('customCol').value.trim().toUpperCase()
+    : colSelect.value;
+}
+
+let resultFilename = '';
+
+function appendLog(msg, cls) {
+  const area = document.getElementById('logArea');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  area.appendChild(line);
+  area.scrollTop = area.scrollHeight;
+}
+
+function setProgress(pct) {
+  const bar = document.getElementById('progressBar');
+  bar.style.width = pct + '%';
+  bar.textContent = pct + '%';
+}
+
+function accuracyTag(val) {
+  if (val === '推理正确') return '<span class="tag tag-ok">推理正确</span>';
+  if (val === '微调可用') return '<span class="tag tag-tune">微调可用</span>';
+  if (val === '推理错误') return '<span class="tag tag-err">推理错误</span>';
+  return '<span class="tag">' + (val||'-') + '</span>';
+}
+
+function escHtml(s) {
+  if (!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function setupResultsHeader(multiMode, columns) {
+  const head = document.getElementById('resultsHead');
+  if (multiMode && columns && columns.length > 1) {
+    let html = '<tr><th>行</th><th>测试样张</th><th>工作表</th><th>单元格</th><th>预期公式</th>';
+    for (let i = 0; i < columns.length; i++) {
+      html += '<th>推荐' + (i+1) + '(' + columns[i] + '列)</th>';
+      html += '<th>准确' + (i+1) + '</th>';
+    }
+    html += '<th>错误简述</th><th>判定理由</th></tr>';
+    head.innerHTML = html;
+  } else {
+    head.innerHTML = '<tr><th>行</th><th>测试样张</th><th>激活工作表</th><th>激活单元格</th>' +
+      '<th>预期公式</th><th>推荐公式</th>' +
+      '<th>是否准确</th><th>错误类型</th><th>错误简述</th><th>判定理由</th></tr>';
+  }
+}
+
+function addResultRow(d) {
+  const body = document.getElementById('resultsBody');
+  const tr = document.createElement('tr');
+
+  if (d.multi_mode && d.formulas) {
+    let html = '<td>' + (d.row_num||'') + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.sample) + '</td>' +
+      '<td>' + escHtml(d.sheet) + '</td>' +
+      '<td>' + escHtml(d.cell) + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.expected) + '</td>';
+
+    for (const f of d.formulas) {
+      html += '<td class="cell-wrap">' + escHtml(f.formula) + '</td>';
+      html += '<td>' + accuracyTag(f.accuracy) + '</td>';
+    }
+
+    html += '<td class="cell-wrap" style="color:#c62828;font-weight:500">' + escHtml(d.error_brief) + '</td>';
+    html += '<td class="reason-cell">' + escHtml(d.reason) + '</td>';
+    tr.innerHTML = html;
+  } else {
+    tr.innerHTML =
+      '<td>' + (d.row_num||'') + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.sample) + '</td>' +
+      '<td>' + escHtml(d.sheet) + '</td>' +
+      '<td>' + escHtml(d.cell) + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.expected) + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.recommended) + '</td>' +
+      '<td>' + accuracyTag(d.accuracy) + '</td>' +
+      '<td class="cell-wrap">' + escHtml(d.error_type) + '</td>' +
+      '<td class="cell-wrap" style="color:#c62828;font-weight:500">' + escHtml(d.error_brief) + '</td>' +
+      '<td class="reason-cell">' + escHtml(d.reason) + '</td>';
+  }
+  body.appendChild(tr);
+}
+
+/* ==================== 文件上传 ==================== */
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+async function handleUpload(type, input) {
+  const file = input.files[0];
+  if (!file) return;
+
+  const infoEl = document.getElementById(type + 'FileInfo');
+  infoEl.style.display = 'block';
+  infoEl.className = 'file-info';
+  infoEl.textContent = '上传中: ' + file.name + ' (' + formatSize(file.size) + ')...';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const resp = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await resp.json();
+    if (data.error) {
+      infoEl.className = 'file-info error';
+      infoEl.textContent = '上传失败: ' + data.error;
+      return;
+    }
+
+    infoEl.className = 'file-info';
+    infoEl.textContent = '已上传: ' + data.filename + ' (' + formatSize(data.size) + ')';
+
+    if (type === 'eval') {
+      document.getElementById('evalPath').value = data.path;
+      loadPreview(data.path);
+    } else {
+      document.getElementById('samplesPath').value = data.path;
+    }
+  } catch (e) {
+    infoEl.className = 'file-info error';
+    infoEl.textContent = '上传请求失败: ' + e.message;
+  }
+
+  input.value = '';
+}
+
+async function loadPreview(filepath) {
+  const panel = document.getElementById('evalPreviewPanel');
+  const headEl = document.getElementById('evalPreviewHead');
+  const bodyEl = document.getElementById('evalPreviewBody');
+  headEl.innerHTML = '';
+  bodyEl.innerHTML = '';
+
+  try {
+    const resp = await fetch('/api/preview-excel', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({path: filepath, max_rows: 15}),
+    });
+    const data = await resp.json();
+    if (data.error) { return; }
+
+    const rows = data.rows || [];
+    if (rows.length < 2) return;
+
+    const headers = rows[0];
+    const tr = document.createElement('tr');
+    headers.forEach(h => {
+      const th = document.createElement('th');
+      th.textContent = h;
+      tr.appendChild(th);
+    });
+    headEl.appendChild(tr);
+
+    for (let i = 1; i < rows.length; i++) {
+      const dr = document.createElement('tr');
+      rows[i].forEach((val, ci) => {
+        const td = document.createElement('td');
+        if (ci === 0) td.className = 'row-num';
+        td.textContent = val;
+        td.title = val;
+        dr.appendChild(td);
+      });
+      bodyEl.appendChild(dr);
+    }
+
+    panel.classList.add('active');
+
+    const configBody = document.getElementById('config-body');
+    if (configBody) {
+      configBody.style.maxHeight = configBody.scrollHeight + 200 + 'px';
+    }
+  } catch (e) {
+    // preview failure doesn't block workflow
+  }
+}
+
+function closePreview() {
+  document.getElementById('evalPreviewPanel').classList.remove('active');
+}
+
+/* ==================== 列映射 ==================== */
+
+const FIELD_NAMES = ['测试样张','激活工作表','激活单元格','预期公式','函数名称','是否跨表'];
+
+function getFieldMapping() {
+  const mapping = {};
+  FIELD_NAMES.forEach(f => {
+    const val = document.getElementById('map_' + f)?.value?.trim().toUpperCase();
+    if (val) mapping[f] = val;
+  });
+  return mapping;
+}
+
+async function detectColumns() {
+  const evalPath = document.getElementById('evalPath').value;
+  if (!evalPath) { alert('请先填写评测Excel路径'); return; }
+  const headerRow = parseInt(document.getElementById('headerRow').value) || 3;
+
+  try {
+    const resp = await fetch('/api/detect-columns', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({eval_path: evalPath, header_row: headerRow}),
+    });
+    const data = await resp.json();
+    if (data.error) { alert('检测失败: ' + data.error); return; }
+
+    const fm = data.field_mapping || {};
+    let foundCount = 0;
+    FIELD_NAMES.forEach(f => {
+      const input = document.getElementById('map_' + f);
+      if (!input) return;
+      if (fm[f]) {
+        input.value = fm[f];
+        input.classList.add('auto-filled');
+        foundCount++;
+      } else {
+        input.value = '';
+        input.classList.remove('auto-filled');
+      }
+    });
+
+    document.getElementById('startRow').value = headerRow + 1;
+
+    const cols = data.recommendation_columns || [];
+
+    // 填充单列模式下拉
+    const sel = document.getElementById('column');
+    sel.innerHTML = '';
+    if (cols.length > 0) {
+      cols.forEach((c, i) => {
+        const opt = document.createElement('option');
+        opt.value = c.column;
+        opt.textContent = c.column + ' 列 — ' + (c.group || c.header);
+        if (i === 0) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+    const customOpt = document.createElement('option');
+    customOpt.value = 'custom';
+    customOpt.textContent = '自定义列...';
+    sel.appendChild(customOpt);
+
+    // 填充多列模式输入框
+    for (let i = 0; i < 3; i++) {
+      const input = document.getElementById('multiCol' + (i+1));
+      if (cols[i]) {
+        input.value = cols[i].column;
+      } else {
+        input.value = '';
+      }
+    }
+
+    const msg = '检测完成！\n'
+      + '- 识别到 ' + foundCount + '/' + FIELD_NAMES.length + ' 个字段列\n'
+      + '- 发现 ' + cols.length + ' 个推荐结果列\n'
+      + (foundCount < FIELD_NAMES.length ? '- 未识别的字段请手动填写列字母' : '');
+    alert(msg);
+  } catch (e) {
+    alert('检测请求失败: ' + e.message);
+  }
+}
+
+/* ==================== 评测流程 ==================== */
+
+let currentMultiCols = [];
+
+async function startEval() {
+  const col = getColumn();
+  if (!col) { alert('请选择或输入评测列'); return; }
+
+  const btn = document.getElementById('btnStart');
+  btn.disabled = true;
+  document.getElementById('statusText').textContent = '评测中...';
+  document.getElementById('progressCard').classList.add('active');
+  document.getElementById('summaryArea').classList.remove('active');
+  document.getElementById('resultsCard').classList.remove('active');
+  document.getElementById('btnDownload').classList.add('hidden');
+  document.getElementById('logArea').innerHTML = '';
+  document.getElementById('resultsBody').innerHTML = '';
+  setProgress(0);
+
+  currentMultiCols = [];
+
+  const params = {
+    api_key: document.getElementById('apiKey').value,
+    base_url: document.getElementById('baseUrl').value,
+    model: document.getElementById('model').value,
+    eval_path: document.getElementById('evalPath').value,
+    samples_path: document.getElementById('samplesPath').value,
+    column: col,
+    start_row: parseInt(document.getElementById('startRow').value) || 4,
+    end_row: document.getElementById('endRow').value ? parseInt(document.getElementById('endRow').value) : null,
+    field_mapping: getFieldMapping(),
+  };
+
+  try {
+    const resp = await fetch('/api/evaluate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(params),
+    });
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop();
+
+      for (const part of parts) {
+        for (const line of part.split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          let data;
+          try { data = JSON.parse(line.slice(6)); } catch { continue; }
+
+          if (data.type === 'meta') {
+            if (data.multi_mode && data.columns) {
+              currentMultiCols = data.columns;
+              setupResultsHeader(true, data.columns);
+            } else {
+              setupResultsHeader(false);
+            }
+          } else if (data.type === 'log') {
+            appendLog(data.message, data.cls || '');
+          } else if (data.type === 'progress') {
+            setProgress(data.pct);
+          } else if (data.type === 'result') {
+            addResultRow(data);
+            document.getElementById('resultsCard').classList.add('active');
+          } else if (data.type === 'complete') {
+            resultFilename = data.filename;
+            document.getElementById('statTotal').textContent = data.total;
+            document.getElementById('statCorrect').textContent = data.correct;
+            document.getElementById('statTunable').textContent = data.tunable;
+            document.getElementById('statWrong').textContent = data.wrong;
+
+            if (currentMultiCols.length > 1) {
+              document.getElementById('statCorrectLabel').textContent = '含正确';
+              document.getElementById('statTunableLabel').textContent = '含微调';
+              document.getElementById('statWrongLabel').textContent = '全部错误';
+            } else {
+              document.getElementById('statCorrectLabel').textContent = '推理正确';
+              document.getElementById('statTunableLabel').textContent = '微调可用';
+              document.getElementById('statWrongLabel').textContent = '推理错误';
+            }
+
+            document.getElementById('summaryArea').classList.add('active');
+            if (resultFilename) {
+              document.getElementById('btnDownload').classList.remove('hidden');
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    appendLog('请求失败: ' + e.message, 'log-err');
+  }
+
+  btn.disabled = false;
+  document.getElementById('statusText').textContent = '评测完成';
+}
+
+function downloadResult() {
+  if (resultFilename) {
+    window.location.href = '/api/download?file=' + encodeURIComponent(resultFilename);
+  }
+}
+</script>
+</body>
+</html>
